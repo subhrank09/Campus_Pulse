@@ -92,7 +92,6 @@ export interface SwiggyMenuSearchData {
   [key: string]: unknown;
 }
 
-
 export interface SwiggyCartItem {
   menu_item_id: string;
   quantity: number;
@@ -110,82 +109,6 @@ export interface SwiggyCartApiResponse {
   detail?: string;
 }
 
-export async function getSwiggyCart(
-  addressId: string,
-  restaurantName?: string
-): Promise<unknown> {
-  const safeAddressId = safeString(addressId);
-
-  if (!safeAddressId) {
-    throw new Error("Select a delivery address first.");
-  }
-
-  const params = new URLSearchParams({
-    address_id: safeAddressId,
-  });
-
-  if (safeString(restaurantName)) {
-    params.set("restaurant_name", safeString(restaurantName));
-  }
-
-  const response = await apiGet<SwiggyCartApiResponse>(
-    `/api/swiggy/cart?${params.toString()}`
-  );
-
-  if (!response?.success) {
-    throw new Error("Unable to retrieve the Swiggy cart.");
-  }
-
-  return response.data;
-}
-
-export async function updateSwiggyCart(
-  restaurantId: string,
-  addressId: string,
-  cartItems: SwiggyCartItem[]
-): Promise<unknown> {
-  const safeRestaurantId = safeString(restaurantId);
-  const safeAddressId = safeString(addressId);
-
-  if (!safeRestaurantId || !safeAddressId) {
-    throw new Error("Restaurant and delivery address are required.");
-  }
-
-  if (!Array.isArray(cartItems) || cartItems.length === 0) {
-    throw new Error("Add at least one item to the cart.");
-  }
-
-  const response = await fetch(`${API_BASE}/api/swiggy/cart`, {
-    method: "POST",
-    cache: "no-store",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify({
-      restaurant_id: safeRestaurantId,
-      address_id: safeAddressId,
-      cart_items: cartItems,
-    }),
-  });
-
-  let body: SwiggyCartApiResponse;
-
-  try {
-    body = await response.json();
-  } catch {
-    throw new Error("Invalid cart response from backend.");
-  }
-
-  if (!response.ok || !body?.success) {
-    throw new Error(
-      body?.detail || `Cart update failed (${response.status}).`
-    );
-  }
-
-  return body.data;
-}
-
 interface ApiResponse<T> {
   success: boolean;
   data: T;
@@ -198,8 +121,12 @@ function safeString(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function getErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value)
+  );
 }
 
 // -------------------- API HELPER --------------------
@@ -213,7 +140,7 @@ async function apiGet<T>(path: string): Promise<T> {
     },
   });
 
-  let body: any;
+  let body: unknown;
 
   try {
     body = await response.json();
@@ -224,11 +151,13 @@ async function apiGet<T>(path: string): Promise<T> {
   }
 
   if (!response.ok) {
-    throw new Error(
-      typeof body?.detail === "string"
-        ? body.detail
-        : `API request failed (${response.status})`
-    );
+    let detail = `API request failed (${response.status})`;
+
+    if (isRecord(body) && typeof body.detail === "string") {
+      detail = body.detail;
+    }
+
+    throw new Error(detail);
   }
 
   return body as T;
@@ -245,12 +174,7 @@ function findAddressRecords(
   }
 
   if (Array.isArray(value)) {
-    const records = value.filter(
-      (item): item is Record<string, unknown> =>
-        item !== null &&
-        typeof item === "object" &&
-        !Array.isArray(item)
-    );
+    const records = value.filter(isRecord);
 
     const hasAddressIds = records.some(
       (item) =>
@@ -494,4 +418,98 @@ export async function searchSwiggyMenu(
   }
 
   return response.data;
+}
+
+// -------------------- GET SWIGGY CART --------------------
+
+export async function getSwiggyCart(
+  addressId: string,
+  restaurantName?: string
+): Promise<unknown> {
+  const safeAddressId = safeString(addressId);
+
+  if (!safeAddressId) {
+    throw new Error("Select a delivery address first.");
+  }
+
+  const params = new URLSearchParams({
+    address_id: safeAddressId,
+  });
+
+  const safeRestaurantName = safeString(restaurantName);
+
+  if (safeRestaurantName) {
+    params.set("restaurant_name", safeRestaurantName);
+  }
+
+  const response = await apiGet<SwiggyCartApiResponse>(
+    `/api/swiggy/cart?${params.toString()}`
+  );
+
+  if (!response?.success) {
+    throw new Error("Unable to retrieve the Swiggy cart.");
+  }
+
+  return response.data;
+}
+
+// -------------------- UPDATE SWIGGY CART --------------------
+
+export async function updateSwiggyCart(
+  restaurantId: string,
+  addressId: string,
+  cartItems: SwiggyCartItem[]
+): Promise<unknown> {
+  const safeRestaurantId = safeString(restaurantId);
+  const safeAddressId = safeString(addressId);
+
+  if (!safeRestaurantId || !safeAddressId) {
+    throw new Error("Restaurant and delivery address are required.");
+  }
+
+  if (!Array.isArray(cartItems) || cartItems.length === 0) {
+    throw new Error("Add at least one item to the cart.");
+  }
+
+  const response = await fetch(`${API_BASE}/api/swiggy/cart`, {
+    method: "POST",
+    cache: "no-store",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      restaurant_id: safeRestaurantId,
+      address_id: safeAddressId,
+      cart_items: cartItems,
+    }),
+  });
+
+  let body: unknown;
+
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error("Invalid cart response from backend.");
+  }
+
+  if (!response.ok) {
+    const detail =
+      isRecord(body) && typeof body.detail === "string"
+        ? body.detail
+        : `Cart update failed (${response.status}).`;
+
+    throw new Error(detail);
+  }
+
+  if (!isRecord(body) || body.success !== true) {
+    const detail =
+      isRecord(body) && typeof body.detail === "string"
+        ? body.detail
+        : "Unable to update the Swiggy cart.";
+
+    throw new Error(detail);
+  }
+
+  return body.data;
 }

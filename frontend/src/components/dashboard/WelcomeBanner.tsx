@@ -25,7 +25,7 @@ export default function WelcomeBanner() {
 
         <p className="mt-4 max-w-md text-sm leading-relaxed text-white/90">
           Discover amazing food around {campusInfo.name}, join your
-          friends' orders and unlock exclusive campus experiences.
+          friends&apos; orders and unlock exclusive campus experiences.
         </p>
 
         <div className="mt-7 flex flex-wrap gap-3">
